@@ -99,7 +99,8 @@ wired and TV devices, device counts and a log of new devices. The tables drop th
 columns when the card is narrow (phones, one-column layouts). It uses
 [mini-graph-card](https://github.com/kalkih/mini-graph-card) for the live graphs and
 [flex-table-card](https://github.com/custom-cards/flex-table-card) for the tables (click a column
-header to sort). Install both from the Marketplace first.
+header to sort), and [button-card](https://github.com/custom-cards/button-card) for the speed test
+results and monthly totals, which switch to Gbit/s and TB once they pass 1000. Install all three from the Marketplace first.
 [card-mod](https://github.com/thomasloven/lovelace-card-mod) is optional: with it, the Wi-Fi traffic
 graph stretches to match the height of the tiles beside it.
 

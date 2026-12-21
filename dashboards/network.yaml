@@ -1,6 +1,7 @@
 # A "Network" dashboard view for the Bell Giga Hub integration.
-# Needs mini-graph-card (live graphs) and flex-table-card (sortable device tables) from the
-# Marketplace; card-mod is optional (Wi-Fi traffic graph height). Everything else is built in.
+# Needs mini-graph-card (live graphs), flex-table-card (sortable device tables) and button-card
+# (speed test results and monthly totals that switch to Gbit/s and TB) from the Marketplace. card-mod is optional (Wi-Fi
+# traffic graph height). Everything else is built in.
 # Add it with: Dashboard > ⋮ > Edit > ⋮ > Raw configuration editor, and paste this under `views:`.
 title: Network
 path: network
@@ -139,20 +140,64 @@ sections:
             name: Uploaded
         grid_options:
           columns: full
-      - type: statistic
+      # Statistic-card look-alikes (button-card) that switch from GB to TB at 1000 GB.
+      # The built-in statistic card can't change units. The label asks the recorder for this
+      # month's total (at most every 5 minutes) and redraws when the answer arrives.
+      - &month_total
+        type: custom:button-card
         entity: sensor.giga_hub_data_downloaded
         name: Downloaded this month
-        period:
-          calendar:
-            period: month
-        stat_type: change
-      - type: statistic
+        show_state: false
+        show_label: true
+        label: >-
+          [[[ const c = this._monthTotal ??= {};
+          if (!c.at || Date.now() - c.at > 300000) {
+            c.at = Date.now();
+            this._hass.callWS({type: 'recorder/statistic_during_period', statistic_id: entity.entity_id,
+              calendar: {period: 'month'}, types: ['change'], units: {information: 'GB'}})
+              .then((r) => { c.gb = r.change; this.requestUpdate('_config'); })
+              .catch(() => { c.at = 0; });
+          }
+          if (c.gb == null) return '—';
+          const tb = c.gb >= 1000, v = tb ? c.gb / 1000 : c.gb;
+          return html`${v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}<span
+            style="font-size: 14px; margin-left: 4px; color: var(--secondary-text-color)">${tb ? 'TB' : 'GB'}</span>`; ]]]
+        tap_action:
+          action: more-info
+        grid_options:
+          columns: 6
+          rows: 2
+        styles:
+          card:
+            - padding: 16px
+            - height: 100%
+          grid:
+            - grid-template-areas: '"n i" "l l"'
+            - grid-template-columns: minmax(0, 1fr) min-content
+            - grid-template-rows: min-content 1fr
+          name:
+            - justify-self: start
+            - font-size: 16px
+            - font-weight: 500
+            - color: var(--secondary-text-color)
+            - overflow: hidden
+            - text-overflow: ellipsis
+          img_cell:
+            - justify-self: end
+            - align-self: start
+            - width: 24px
+            - height: 24px
+          icon:
+            - width: 24px
+            - color: var(--state-icon-color)
+          label:
+            - justify-self: start
+            - align-self: end
+            - font-size: 28px
+            - line-height: 1.2
+      - <<: *month_total
         entity: sensor.giga_hub_data_uploaded
         name: Uploaded this month
-        period:
-          calendar:
-            period: month
-        stat_type: change
 
   - type: grid
     cards:
@@ -164,10 +209,52 @@ sections:
           - type: entity
             entity: sensor.giga_hub_speed_test_last_run
             show_state: true
-      - type: tile
+      # Tile look-alikes (button-card) so results switch from Mbit/s to Gbit/s at 1000.
+      - &speed_tile
+        type: custom:button-card
         entity: sensor.giga_hub_speed_test_download
         name: Download
-      - type: tile
+        show_label: true
+        show_state: false
+        size: 20px
+        label: >-
+          [[[ const n = parseFloat(entity?.state);
+          if (isNaN(n)) return entity?.state === 'unavailable' ? 'Unavailable' : '—';
+          const v = n * ({'Gbit/s': 1000, 'kbit/s': 0.001}[entity.attributes.unit_of_measurement] ?? 1);
+          return v >= 1000 ? (v / 1000).toFixed(2) + ' Gbit/s' : Math.round(v) + ' Mbit/s'; ]]]
+        tap_action:
+          action: more-info
+        # Half width, one row high, so Download and Upload sit side by side like tiles.
+        grid_options:
+          columns: 6
+          rows: 1
+        styles:
+          card:
+            - padding: 10px
+            - height: 100%
+          grid:
+            - grid-template-areas: '"i n" "i l"'
+            - grid-template-columns: 36px minmax(0, 1fr)
+            - grid-template-rows: min-content min-content
+            - column-gap: 10px
+          img_cell:
+            - width: 36px
+            - height: 36px
+            - border-radius: 50%
+            - background-color: color-mix(in srgb, var(--primary-text-color) 5%, transparent)
+          icon:
+            - color: var(--primary-text-color)
+          name:
+            - justify-self: start
+            - align-self: end
+            - font-weight: 500
+            - font-size: 14px
+          label:
+            - justify-self: start
+            - align-self: start
+            - font-size: 12px
+            - color: var(--secondary-text-color)
+      - <<: *speed_tile
         entity: sensor.giga_hub_speed_test_upload
         name: Upload
       - type: tile
@@ -308,6 +395,7 @@ sections:
         # Click a header to sort; until then it's busiest first (last 5 minutes).
         # Devices on a pod aren't listed: the hub can't see them.
         # `this.raw_data[n]` reads column n of the same row (hidden columns count).
+        # Link speeds switch to Gbps from 1000 Mbps; totals show MB under 1 GB and TB from 1000 GB.
         # Number cells are Number objects with a display toString, so they sort as numbers;
         # pod devices have no radio stats and show "—". Signal's blank has a leading space so
         # it sorts below "-77 dBm" (pods last when strongest is first).
@@ -333,11 +421,11 @@ sections:
           - name: Link ↓ / ↑
             data: devices.link_down_mbps
             align: right
-            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => x + ' / ' + this.raw_data[7] + ' Mbps'})"
+            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => { const u = +this.raw_data[7], g = v => v >= 1000, f = v => g(v) ? +(v / 1000).toFixed(1) : v, unit = v => g(v) ? ' Gbps' : ' Mbps'; return f(x) + (g(x) == g(u) ? '' : unit(x)) + ' / ' + f(u) + unit(u); }})"
           - name: Since connecting ↓ / ↑
             data: devices.downloaded_gb
             align: right
-            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => x.toFixed(1) + ' / ' + (this.raw_data[8] ?? 0).toFixed(2) + ' GB'})"
+            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => { const f = v => v >= 1000 ? (v / 1000).toFixed(2) + ' TB' : v >= 1 ? v.toFixed(1) + ' GB' : Math.round(v * 1000) + ' MB'; return f(x) + ' / ' + f(+(this.raw_data[8] ?? 0)); }})"
           # Hidden cells must have a value, or flex-table-card draws them anyway.
           - data: devices.link_up_mbps
             hidden: true
@@ -431,11 +519,11 @@ sections:
           - name: Link ↓ / ↑
             data: details.link_down_mbps
             align: right
-            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => x + ' / ' + this.raw_data[7] + ' Mbps'})"
+            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => { const u = +this.raw_data[7], g = v => v >= 1000, f = v => g(v) ? +(v / 1000).toFixed(1) : v, unit = v => g(v) ? ' Gbps' : ' Mbps'; return f(x) + (g(x) == g(u) ? '' : unit(x)) + ' / ' + f(u) + unit(u); }})"
           - name: Since connecting ↓ / ↑
             data: details.downloaded_gb
             align: right
-            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => x.toFixed(1) + ' / ' + (this.raw_data[8] ?? 0).toFixed(2) + ' GB'})"
+            modify: "x == null ? '—' : Object.assign(new Number(x), {toString: () => { const f = v => v >= 1000 ? (v / 1000).toFixed(2) + ' TB' : v >= 1 ? v.toFixed(1) + ' GB' : Math.round(v * 1000) + ' MB'; return f(x) + ' / ' + f(+(this.raw_data[8] ?? 0)); }})"
           # Hidden cells must have a value, or flex-table-card draws them anyway.
           - data: details.band
             hidden: true

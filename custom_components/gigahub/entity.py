@@ -13,19 +13,28 @@ from . import GigaHubConfigEntry
 from .const import DOMAIN, MANUFACTURER
 
 
-def hub_device_info(entry: GigaHubConfigEntry) -> DeviceInfo:
+def hub_device_fields(entry: GigaHubConfigEntry) -> dict[str, Any]:
+    """The hub's device fields as a plain dict, for `**` into async_get_or_create.
+
+    HA 2026.12 made DeviceInfo a dataclass and deprecated unpacking it (removed in 2027.12),
+    while 2026.11 has no `as_dict()`, so callers that unpack use this instead.
+    """
     identity = entry.runtime_data.identity
     mac = format_mac(identity.mac)
-    return DeviceInfo(
-        identifiers={(DOMAIN, mac)},
-        connections={(CONNECTION_NETWORK_MAC, mac)},
-        name="Giga Hub",
-        manufacturer=MANUFACTURER,
-        model=f"Giga Hub {identity.model}" if identity.model else "Giga Hub",
-        model_id=identity.product_class,
-        sw_version=identity.firmware,
-        configuration_url=f"http://{entry.data[CONF_HOST]}",
-    )
+    return {
+        "identifiers": {(DOMAIN, mac)},
+        "connections": {(CONNECTION_NETWORK_MAC, mac)},
+        "name": "Giga Hub",
+        "manufacturer": MANUFACTURER,
+        "model": f"Giga Hub {identity.model}" if identity.model else "Giga Hub",
+        "model_id": identity.product_class,
+        "sw_version": identity.firmware,
+        "configuration_url": f"http://{entry.data[CONF_HOST]}",
+    }
+
+
+def hub_device_info(entry: GigaHubConfigEntry) -> DeviceInfo:
+    return DeviceInfo(**hub_device_fields(entry))
 
 
 class GigaHubEntity[CoordinatorT: DataUpdateCoordinator[Any]](CoordinatorEntity[CoordinatorT]):

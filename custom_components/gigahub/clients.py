@@ -25,7 +25,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import GigaHubConfigEntry
 from .const import CONF_DEVICE_NAMES, DOMAIN
 from .coordinator import GigaHubSlowCoordinator
-from .entity import hub_device_info
+from .entity import hub_device_fields, hub_device_info
 from .parse import Host, SlowSnapshot, is_pod
 
 BAND_LABEL = {"2g4": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz"}
@@ -347,7 +347,7 @@ def client_entities(hass: HomeAssistant, entry: GigaHubConfigEntry) -> list[Sens
     entities: list[SensorEntity] = [GigaHubBusiestDevice(slow, entry), GigaHubNewestDevice(slow, entry)]
     # Link each device to the hub's registry entry (creating it if this runs first).
     hub_device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **hub_device_info(entry)
+        config_entry_id=entry.entry_id, **hub_device_fields(entry)
     )
     for mac, name in named.items():
         entities.extend(
